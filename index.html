@@ -97,14 +97,18 @@
         </button>
 
         <div class="grid">
-          <div class="card"><h3>Total Rabbits</h3><p id="total-rabbits">0</p></div>
-          <div class="card"><h3>Due Soon</h3><p id="due-soon">0</p></div>
-          <div class="card"><h3>Profit (KES)</h3><p id="home-profit">0</p></div>
-          <div class="card feed-card" data-goto="feed">
+          <div class="card" data-goto="rabbits" role="button" tabindex="0"><h3>Total Rabbits</h3><p id="total-rabbits">0</p></div>
+          <div class="card" data-goto="breeding" role="button" tabindex="0"><h3>Due Soon</h3><p id="due-soon">0</p></div>
+          <div class="card" data-goto="finance" role="button" tabindex="0"><h3>Profit (KES)</h3><p id="home-profit">0</p></div>
+          <div class="card feed-card" data-goto="feed" role="button" tabindex="0">
             <h3>Feed Stock</h3>
             <p id="feed-days">&ndash;</p>
             <small id="feed-sub">Tap to add your feed</small>
           </div>
+        </div>
+
+        <div class="home-links">
+          <button type="button" class="link-btn" data-goto="report">View farm report</button>
         </div>
 
       </section>
@@ -153,7 +157,7 @@
             <button type="button" id="view-hutch" class="seg active">Hutch</button>
             <button type="button" id="view-list" class="seg">List</button>
           </div>
-          <button type="button" class="link-btn" data-goto="report">Herd report</button>
+          <button type="button" class="link-btn" data-goto="report">Reports</button>
         </div>
 
         <details class="add-task" id="rabbit-box">
@@ -183,10 +187,12 @@
             <input type="number" id="rabbit-weight" placeholder="Weight in kg (optional)" step="0.01" min="0" />
 
             <label>Father (sire)</label>
-            <select id="rabbit-sire"></select>
+            <input type="text" id="rabbit-sire" list="sire-options" placeholder="Type a name, or pick one" autocomplete="off" />
+            <datalist id="sire-options"></datalist>
 
             <label>Mother (dam)</label>
-            <select id="rabbit-dam"></select>
+            <input type="text" id="rabbit-dam" list="dam-options" placeholder="Type a name, or pick one" autocomplete="off" />
+            <datalist id="dam-options"></datalist>
 
             <input type="text" id="rabbit-notes" placeholder="Notes (optional)" />
 
@@ -203,6 +209,7 @@
             <span><i class="legend-dot kit"></i>Kits</span>
             <span>Due = kindling within a week</span>
             <span>Hold = medicine withdrawal</span>
+            <span>Box = kindling box due</span>
           </div>
 
           <div class="unplaced" id="unplaced" hidden>
@@ -217,19 +224,52 @@
         </div>
       </section>
 
-      <!-- ===== HERD REPORT: opened from the Rabbits page ===== -->
+      <!-- ===== FARM REPORT: weekly summary, or any period, any sections ===== -->
       <section id="report" class="page">
-        <button type="button" class="back-link" data-goto="rabbits">&lsaquo; Back to Rabbits</button>
+        <button type="button" class="back-link" data-goto="home">&lsaquo; Back to Home</button>
 
         <div class="hero hero-report">
-          <h2>Herd report</h2>
-          <p>Ages, sexes and the total herd, ready to print</p>
+          <h2>Farm report</h2>
+          <p>Everything on one page, or just the sections you choose</p>
+        </div>
+
+        <div class="card report-controls">
+          <label for="report-period">Period</label>
+          <select id="report-period">
+            <option value="week">Weekly summary (last 7 days)</option>
+            <option value="month">This month so far</option>
+            <option value="lastmonth">Last month</option>
+            <option value="30">Last 30 days</option>
+            <option value="custom">Choose dates...</option>
+          </select>
+
+          <div id="report-custom" class="report-custom" hidden>
+            <div>
+              <label for="report-from">From</label>
+              <input type="date" id="report-from" />
+            </div>
+            <div>
+              <label for="report-to">To</label>
+              <input type="date" id="report-to" />
+            </div>
+          </div>
+
+          <p class="controls-label">Include</p>
+          <div class="report-sections">
+            <label><input type="checkbox" id="rs-herd" checked /> Herd</label>
+            <label><input type="checkbox" id="rs-breeding" checked /> Breeding</label>
+            <label><input type="checkbox" id="rs-health" checked /> Health</label>
+            <label><input type="checkbox" id="rs-feed" checked /> Feed</label>
+            <label><input type="checkbox" id="rs-finance" checked /> Finance</label>
+            <label><input type="checkbox" id="rs-tasks" checked /> Tasks</label>
+          </div>
         </div>
 
         <div class="report-actions">
           <button type="button" id="report-generate" class="action-btn">Generate report</button>
           <button type="button" id="report-print" class="action-btn secondary" hidden>Print or save as PDF</button>
-          <button type="button" id="report-csv" class="action-btn secondary" hidden>Download list (CSV)</button>
+          <button type="button" id="report-csv" class="action-btn secondary" hidden>Rabbit list (CSV)</button>
+          <button type="button" id="report-csv-tx" class="action-btn secondary" hidden>Transactions (CSV)</button>
         </div>
 
         <div id="report-body" class="report-sheet"></div>
@@ -379,6 +419,26 @@
           <form id="settings-form" class="form">
             <input type="text" id="farm-name" placeholder="e.g. Kamau Rabbit Farm" />
             <button type="submit">Save name</button>
+          </form>
+        </div>
+
+        <div class="card more-card">
+          <h3>Farm report</h3>
+          <p class="note">A summary of the whole farm for the last week, a month, or any dates. Print it or save it as a PDF.</p>
+          <button type="button" class="action-btn" data-goto="report">Open farm report</button>
+        </div>
+
+        <div class="card more-card">
+          <h3>Breeding timings</h3>
+          <p class="note">When the app expects kindling and when it reminds you. Change these if your does usually kindle earlier or later.</p>
+          <form id="breed-settings-form" class="form">
+            <label for="bs-gestation">Expected kindling day (days after mating)</label>
+            <input type="number" id="bs-gestation" min="25" max="40" />
+            <label for="bs-nestbox">Put the kindling box in on day</label>
+            <input type="number" id="bs-nestbox" min="1" max="39" />
+            <label for="bs-weaning">Wean the kits after (days)</label>
+            <input type="number" id="bs-weaning" min="21" max="70" />
+            <button type="submit">Save timings</button>
           </form>
         </div>
 

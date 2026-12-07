@@ -4,7 +4,7 @@
 // phones download the new files.
 // =====================================================================
 
-const CACHE_NAME = "sungura-v16";
+const CACHE_NAME = "sungura-v18";
 
 // Files saved for offline use
 const FILES = [

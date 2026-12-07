@@ -10,7 +10,7 @@
 //   7. Tasks and the Today list
 //   8. Feed stock
 //   9. Hutch view (cages in rows and columns)
-//  10. Herd report
+//  10. Reports
 //  11. More (settings, backup, install)
 //  12. Start-up (runs last, so everything above already exists)
 // =====================================================================
@@ -22,7 +22,7 @@ const buttons = document.querySelectorAll(".bottom-nav button");
 const pages = document.querySelectorAll(".page");
 
 // Pages that live under another nav button (so that button stays highlighted)
-const NAV_FOR = { feed: "home", reminders: "home", report: "rabbits" };
+const NAV_FOR = { feed: "home", reminders: "home", report: "home" };
 
 function showPage(pageId) {
   const navId = NAV_FOR[pageId] || pageId;
@@ -41,6 +41,12 @@ buttons.forEach(function (button) {
 // Anything with data-goto="pageId" (cards, buttons) also opens that page
 document.querySelectorAll("[data-goto]").forEach(function (el) {
   el.addEventListener("click", function () { showPage(el.dataset.goto); });
+  el.addEventListener("keydown", function (event) {   // Enter or Space works too
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      showPage(el.dataset.goto);
+    }
+  });
 });
 
 document.body.dataset.page = "home";       // start on the Home photo
@@ -167,12 +173,21 @@ function fillSelect(select, firstLabel, items) {
   select.value = keep;
 }
 
-// Father and Mother dropdowns on the Add Rabbit form
+// Suggestions for the Father and Mother boxes (you can still type any name)
 function fillParentSelects() {
-  const bucks = rabbits.filter(function (r) { return r.sex.startsWith("Buck"); });
-  const does = rabbits.filter(function (r) { return r.sex.startsWith("Doe"); });
-  fillSelect(document.getElementById("rabbit-sire"), "Unknown", bucks);
-  fillSelect(document.getElementById("rabbit-dam"), "Unknown", does);
+  fillSuggestions("sire-options", rabbits.filter(function (r) { return r.sex.startsWith("Buck"); }));
+  fillSuggestions("dam-options", rabbits.filter(function (r) { return r.sex.startsWith("Doe"); }));
+}
+
+function fillSuggestions(listId, items) {
+  const list = document.getElementById(listId);
+  if (!list) return;
+  list.innerHTML = "";
+  items.forEach(function (r) {
+    const option = document.createElement("option");
+    option.value = r.name;
+    list.appendChild(option);
+  });
 }
 
 // Adds one line of small text to a card (skips it if the text is empty)
@@ -303,6 +318,8 @@ function renderRabbits() {
         return;
       }
       rabbit.status = statusSelect.value;
+      if (rabbit.status === "Deceased") rabbit.deathDate = todayText();
+      else delete rabbit.deathDate;
       saveRabbits();
       renderRabbits();
     });
@@ -335,7 +352,12 @@ function renderRabbits() {
       actions.appendChild(sexSelect);
     }
 
-    actions.append(weightBtn, statusSelect, del);
+    const detailsBtn = document.createElement("button");
+    detailsBtn.type = "button";
+    detailsBtn.textContent = "Details";
+    detailsBtn.addEventListener("click", function () { openSheet({ kind: "rabbit", name: rabbit.name }); });
+
+    actions.append(detailsBtn, weightBtn, statusSelect, del);
     li.appendChild(actions);
     list.appendChild(li);
   });
@@ -378,8 +400,8 @@ form.addEventListener("submit", function (event) {
     dob: document.getElementById("rabbit-dob").value,
     cage: document.getElementById("rabbit-cage").value.trim(),
     status: "Active",
-    sire: document.getElementById("rabbit-sire").value,
-    dam: document.getElementById("rabbit-dam").value,
+    sire: document.getElementById("rabbit-sire").value.trim(),
+    dam: document.getElementById("rabbit-dam").value.trim(),
     notes: document.getElementById("rabbit-notes").value.trim(),
     weights: [],
   };
@@ -401,10 +423,25 @@ form.addEventListener("submit", function (event) {
 
 let breedings = JSON.parse(localStorage.getItem("breedings")) || [];
 
-const GESTATION_DAYS = 31;  // average rabbit pregnancy
-const NEST_BOX_DAYS = 28;   // days after mating when the nest box should go in
-const WEANING_DAYS = 35;    // days after kindling when kits are usually weaned
-// These are typical figures. Change them if your vet or local advisor says otherwise.
+// Breeding timings. Change them on the More page (Breeding timings card).
+const DEFAULT_BREED = { gestation: 31, nestBox: 26, weaning: 35 };
+let breedSettings = Object.assign({}, DEFAULT_BREED, JSON.parse(localStorage.getItem("breedSettings")) || {});
+
+let GESTATION_DAYS = breedSettings.gestation;   // day the doe is expected to kindle
+let NEST_BOX_DAYS = breedSettings.nestBox;      // day to put the kindling box in
+let WEANING_DAYS = breedSettings.weaning;       // days after birth when kits are weaned
+
+function saveBreedSettings() {
+  localStorage.setItem("breedSettings", JSON.stringify(breedSettings));
+  dataChanged();
+}
+
+// Copy the saved settings into the three working numbers
+function applyBreedSettings() {
+  GESTATION_DAYS = breedSettings.gestation;
+  NEST_BOX_DAYS = breedSettings.nestBox;
+  WEANING_DAYS = breedSettings.weaning;
+}
 
 function saveBreedings() {
   localStorage.setItem("breedings", JSON.stringify(breedings));
@@ -450,6 +487,11 @@ function findRabbit(name) {
   return rabbits.find(function (r) { return r.name === name; });
 }
 
+// Same name, ignoring capital letters and extra spaces (so "b-001" matches "B-001")
+function sameName(a, b) {
+  return !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+}
+
 // Returns a sentence describing the problem, or "" if no close relation is known
 function inbreedingWarning(doeName, buckName) {
   if (!buckName) return "";
@@ -457,10 +499,10 @@ function inbreedingWarning(doeName, buckName) {
   const buck = findRabbit(buckName);
   if (!doe || !buck) return "";
 
-  if (doe.sire && doe.sire === buck.name) return buck.name + " is the father of " + doe.name + ".";
-  if (buck.dam && buck.dam === doe.name) return doe.name + " is the mother of " + buck.name + ".";
-  if (doe.sire && doe.sire === buck.sire) return "They share the same father (" + doe.sire + ").";
-  if (doe.dam && doe.dam === buck.dam) return "They share the same mother (" + doe.dam + ").";
+  if (sameName(doe.sire, buck.name)) return buck.name + " is the father of " + doe.name + ".";
+  if (sameName(buck.dam, doe.name)) return doe.name + " is the mother of " + buck.name + ".";
+  if (sameName(doe.sire, buck.sire)) return "They share the same father (" + doe.sire + ").";
+  if (sameName(doe.dam, buck.dam)) return "They share the same mother (" + doe.dam + ").";
   return "";
 }
 
@@ -1181,7 +1223,7 @@ const taskForm = document.getElementById("task-form");
 const todayList = document.getElementById("today-list");
 
 const REPEAT_LABELS = { none: "", daily: "Every day", weekly: "Every week", monthly: "Every month" };
-const KIND_LABELS = { task: "Task", breeding: "Breeding", health: "Health", feed: "Feed" };
+const KIND_LABELS = { task: "Task", breeding: "Breeding", health: "Health", feed: "Feed", report: "Report" };
 
 function saveTasks() {
   localStorage.setItem("tasks", JSON.stringify(tasks));
@@ -1275,12 +1317,13 @@ function buildReminders() {
       });
     }
 
-    if (!b.nestBoxDone && daysUntil(nestDate) <= 3 && daysUntil(dueDate) >= 0) {
+    // On the box day (and after, until you tick it) remind to put the kindling box in
+    if (!b.nestBoxDone && daysUntil(nestDate) <= 0) {
       items.push({
         date: dateToText(nestDate),
         kind: "breeding",
-        title: "Put a nest box in for " + b.doe,
-        sub: "Kindling expected " + formatDate(dueDate),
+        title: "Put a kindling box in for " + b.doe,
+        sub: "Day " + NEST_BOX_DAYS + " of the pregnancy. Kindling expected " + formatDate(dueDate),
         onDone: function () { b.nestBoxDone = true; saveBreedings(); renderBreedings(); },
       });
     }
@@ -1314,6 +1357,21 @@ function buildReminders() {
       onDone: function () { restockFeed(f); },
     });
   });
+
+  // 5. Weekly report nudge: due 7 days after the last weekly report (or after first use)
+  const lastReport = localStorage.getItem("lastReport") || localStorage.getItem("firstUse");
+  if (lastReport && rabbits.length > 0) {
+    const nextReport = shiftDays(lastReport, 7);
+    if (daysUntil(parseDate(nextReport)) <= 0) {
+      items.push({
+        date: nextReport,
+        kind: "report",
+        title: "Weekly farm report",
+        sub: "A summary of the last 7 days",
+        onDone: openWeeklyReport,
+      });
+    }
+  }
 
   return items;
 }
@@ -1760,6 +1818,14 @@ function cageFlags(here) {
         daysUntil(addDays(parseDate(b.matingDate), GESTATION_DAYS)) <= 7;
     });
   });
+  // "Box" = the kindling box is due and not yet marked as done
+  const box = here.some(function (r) {
+    return breedings.some(function (b) {
+      return b.doe === r.name && !b.kindled && !b.nestBoxDone &&
+        daysUntil(addDays(parseDate(b.matingDate), NEST_BOX_DAYS)) <= 0;
+    });
+  });
+  if (box) flags.push("Box");
   if (due) flags.push("Due");
 
   if (here.some(function (r) { return withdrawalFor(r.name); })) flags.push("Hold");
@@ -1851,7 +1917,7 @@ function renderHutch() {
         row.className = "cage-flags";
         flags.forEach(function (f) {
           const flag = document.createElement("span");
-          flag.className = "cage-flag" + (f === "Hold" ? " hold" : "");
+          flag.className = "cage-flag" + (f === "Hold" ? " hold" : f === "Box" ? " box" : "");
           flag.textContent = f;
           row.appendChild(flag);
         });
@@ -1922,6 +1988,94 @@ function detailRow(parent, label, value) {
   v.textContent = value;
   row.append(l, v);
   parent.appendChild(row);
+}
+
+// ----- Editing a rabbit's details (the tag itself can't be changed) -----
+const BREEDS = ["New Zealand White", "California White", "Chinchilla", "Flemish Giant", "Other"];
+const SEXES = ["Doe (female)", "Buck (male)", "Unsexed (kit)"];
+
+function editField(labelText, input) {
+  const wrap = document.createElement("div");
+  wrap.className = "edit-field";
+  const label = document.createElement("label");
+  label.textContent = labelText;
+  wrap.append(label, input);
+  return wrap;
+}
+
+function editSelect(options, current) {
+  const select = document.createElement("select");
+  const list = current && options.indexOf(current) === -1 ? options.concat([current]) : options;
+  list.forEach(function (text) {
+    const option = document.createElement("option");
+    option.value = text;
+    option.textContent = text;
+    select.appendChild(option);
+  });
+  select.value = current;
+  return select;
+}
+
+function editInput(type, value, listId) {
+  const input = document.createElement("input");
+  input.type = type;
+  input.value = value || "";
+  if (listId) {
+    input.setAttribute("list", listId);
+    input.setAttribute("autocomplete", "off");
+  }
+  return input;
+}
+
+function editRabbitForm(r, onCancel) {
+  const form = document.createElement("div");
+  form.className = "edit-form";
+
+  const breed = editSelect(BREEDS, r.breed);
+  const sex = editSelect(SEXES, r.sex);
+  const dob = editInput("date", r.dob);
+  const sire = editInput("text", r.sire, "sire-options");
+  const dam = editInput("text", r.dam, "dam-options");
+  const notes = editInput("text", r.notes);
+
+  form.append(
+    editField("Breed", breed),
+    editField("Sex", sex),
+    editField("Date of birth", dob),
+    editField("Father (sire): type any name", sire),
+    editField("Mother (dam): type any name", dam),
+    editField("Notes", notes)
+  );
+
+  const buttons = document.createElement("div");
+  buttons.className = "item-actions";
+
+  const save = document.createElement("button");
+  save.type = "button";
+  save.textContent = "Save changes";
+  save.addEventListener("click", function () {
+    if (sameName(sire.value, r.name) || sameName(dam.value, r.name)) {
+      alert("A rabbit can't be its own parent.");
+      return;
+    }
+    r.breed = breed.value;
+    r.sex = sex.value;
+    r.dob = dob.value;
+    r.sire = sire.value.trim();
+    r.dam = dam.value.trim();
+    r.notes = notes.value.trim();
+    saveRabbits();
+    renderRabbits();   // this redraws the pop-up too
+  });
+
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Cancel";
+  cancel.addEventListener("click", onCancel);
+
+  buttons.append(save, cancel);
+  form.appendChild(buttons);
+  return form;
 }
 
 function rabbitDetailCard(r) {
@@ -2022,7 +2176,19 @@ function rabbitDetailCard(r) {
   healthBtn.textContent = "Add health record";
   healthBtn.addEventListener("click", function () { goToHealth(r); });
 
-  actions.append(weightBtn, moveSelect, healthBtn);
+  const editBtn = document.createElement("button");
+  editBtn.type = "button";
+  editBtn.textContent = "Edit details";
+  editBtn.addEventListener("click", function () {
+    actions.hidden = true;
+    const form = editRabbitForm(r, function () {   // Cancel brings the buttons back
+      form.remove();
+      actions.hidden = false;
+    });
+    card.appendChild(form);
+  });
+
+  actions.append(weightBtn, moveSelect, healthBtn, editBtn);
   card.appendChild(actions);
   return card;
 }
@@ -2171,7 +2337,7 @@ if (hutchForm) {
 }
 
 
-// ===== 10. HERD REPORT =====
+// ===== 10. REPORTS (herd snapshot, then reports for a period) =====
 
 // Edit these to change the age groups (the numbers are days)
 const AGE_BANDS = [
@@ -2272,89 +2438,447 @@ function makeTable(headers, rows, lastRowIsTotal) {
   return wrap;
 }
 
-function renderReport() {
-  if (!reportBody) return;
-  const r = buildReport();
-  const farm = localStorage.getItem("farmName") || "Your farm";
+// ----- Reports for a period of time -----
 
-  reportBody.innerHTML = "";
-  reportBody.appendChild(el("h3", "report-title", farm + ": herd report"));
-  reportBody.appendChild(el("p", "report-date",
-    "Generated " + formatDate(r.generated) + " at " +
-    r.generated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
+const REPORT_SECTIONS = ["herd", "breeding", "health", "feed", "finance", "tasks"];
+let lastRange = null;   // the period of the report on screen (used by the transactions download)
 
-  if (r.total === 0) {
-    reportBody.appendChild(el("p", "empty", "There are no active rabbits yet."));
-    return;
+function inRange(dateText, from, to) {
+  return !!dateText && dateText >= from && dateText <= to;
+}
+
+// "2026-11-24" plus or minus some days, as text
+function shiftDays(dateText, n) {
+  return dateToText(addDays(parseDate(dateText), n));
+}
+
+// The dates a report covers, plus the equal-length period just before it (for comparing)
+function reportRange(kind) {
+  const today = todayText();
+  const now = parseDate(today);
+  let from;
+  let to = today;
+  let label;
+
+  if (kind === "week") {
+    from = shiftDays(today, -6);
+    label = "Last 7 days";
+  } else if (kind === "30") {
+    from = shiftDays(today, -29);
+    label = "Last 30 days";
+  } else if (kind === "month") {
+    from = today.slice(0, 8) + "01";
+    label = "This month so far";
+  } else if (kind === "lastmonth") {
+    from = dateToText(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    to = dateToText(new Date(now.getFullYear(), now.getMonth(), 0));
+    label = "Last month";
+  } else {
+    const fromEl = document.getElementById("report-from");
+    const toEl = document.getElementById("report-to");
+    from = fromEl ? fromEl.value : "";
+    to = toEl ? toEl.value : "";
+    if (!from || !to) return { error: "Please choose both a start date and an end date." };
+    if (from > to) return { error: "The start date must come before the end date." };
+    label = "Your dates";
   }
 
-  // Big numbers
-  const cards = el("div", "report-cards");
-  [["Total herd", r.total], ["Does", r.sex.Does], ["Bucks", r.sex.Bucks], ["Unsexed kits", r.sex.Unsexed]]
-    .forEach(function (pair) {
+  const length = Math.round((parseDate(to) - parseDate(from)) / 86400000) + 1;
+  const prevTo = shiftDays(from, -1);
+  const prevFrom = shiftDays(prevTo, -(length - 1));
+  return { from: from, to: to, prevFrom: prevFrom, prevTo: prevTo, length: length, label: label };
+}
+
+function periodText(range) {
+  return range.from === range.to
+    ? formatDate(parseDate(range.from))
+    : formatDate(parseDate(range.from)) + " to " + formatDate(parseDate(range.to));
+}
+
+function money(n) { return "KES " + formatMoney(n); }
+function signed(n) { return (n > 0 ? "+" : n < 0 ? "-" : "") + formatMoney(Math.abs(n)); }
+
+// Income, expenses and profit for a period, with a breakdown by category
+function financeFor(from, to) {
+  const out = { income: 0, expense: 0, count: 0, incomeBy: {}, expenseBy: {} };
+  transactions.forEach(function (t) {
+    if (!inRange(t.date, from, to)) return;
+    const kind = t.type === "income" ? "income" : "expense";
+    const by = kind === "income" ? out.incomeBy : out.expenseBy;
+    out[kind] += t.amount;
+    by[t.category] = (by[t.category] || 0) + t.amount;
+    out.count++;
+  });
+  out.profit = out.income - out.expense;
+  return out;
+}
+
+function factList(parent, lines) {
+  const ul = el("ul", "report-facts");
+  lines.forEach(function (text) { ul.appendChild(el("li", "", text)); });
+  parent.appendChild(ul);
+}
+
+function reportBlock(box, title, note) {
+  const block = el("div", "report-block");
+  block.appendChild(el("h3", "report-section", title));
+  if (note) block.appendChild(el("p", "report-note", note));
+  box.appendChild(block);
+  return block;
+}
+
+function categoryRows(by) {
+  return Object.keys(by)
+    .sort(function (a, b) { return by[b] - by[a]; })
+    .map(function (name) { return [name, formatMoney(by[name])]; });
+}
+
+// ----- The six sections -----
+function herdSection(box, range) {
+  const block = reportBlock(box, "Herd", "Counts are as of today. Activity is for " + periodText(range) + ".");
+  const r = buildReport();
+
+  if (r.total === 0) {
+    block.appendChild(el("p", "empty", "There are no active rabbits yet."));
+  } else {
+    const cards = el("div", "report-cards");
+    [["Total herd", r.total], ["Does", r.sex.Does], ["Bucks", r.sex.Bucks], ["Unsexed kits", r.sex.Unsexed]]
+      .forEach(function (pair) {
+        const card = el("div", "report-card");
+        card.append(el("small", "", pair[0]), el("strong", "", String(pair[1])));
+        cards.appendChild(card);
+      });
+    block.appendChild(cards);
+
+    block.appendChild(el("h4", "", "Age and sex"));
+    const u = r.unknownAge;
+    const ageRows = r.bands.map(function (b) {
+      return [b.label, b.Does, b.Bucks, b.Unsexed, b.Does + b.Bucks + b.Unsexed];
+    });
+    if (u.Does + u.Bucks + u.Unsexed > 0) ageRows.push([u.label, u.Does, u.Bucks, u.Unsexed, u.Does + u.Bucks + u.Unsexed]);
+    ageRows.push(["Total", r.sex.Does, r.sex.Bucks, r.sex.Unsexed, r.total]);
+    block.appendChild(makeTable(["Age group", "Does", "Bucks", "Unsexed", "Total"], ageRows, true));
+
+    block.appendChild(el("h4", "", "Breeds"));
+    const breedRows = Object.keys(r.breeds)
+      .sort(function (a, b) { return r.breeds[b] - r.breeds[a]; })
+      .map(function (name) { return [name, r.breeds[name], Math.round((r.breeds[name] / r.total) * 100) + "%"]; });
+    block.appendChild(makeTable(["Breed", "Rabbits", "Share"], breedRows, false));
+
+    const facts = [];
+    if (r.ages.length) {
+      const avg = r.ages.reduce(function (a, b) { return a + b; }, 0) / r.ages.length;
+      facts.push("Average age: " + daysToText(Math.round(avg)));
+      facts.push("Oldest: " + r.oldest.name + " (" + daysToText(r.oldest.days) + ")");
+      facts.push("Youngest: " + r.youngest.name + " (" + daysToText(r.youngest.days) + ")");
+    }
+    facts.push("Cages in use: " + r.cagesUsed + " of " + r.cagesTotal);
+    if (r.unplaced > 0) facts.push(r.unplaced + (r.unplaced === 1 ? " rabbit is" : " rabbits are") + " not in a cage");
+    const unknown = u.Does + u.Bucks + u.Unsexed;
+    if (unknown > 0) facts.push(unknown + (unknown === 1 ? " rabbit has" : " rabbits have") + " no birth date recorded");
+    block.appendChild(el("h4", "", "Key facts"));
+    factList(block, facts);
+  }
+
+  // What happened during the period
+  const litters = breedings.filter(function (b) { return b.kindled && inRange(b.kindledDate, range.from, range.to); });
+  const kits = litters.reduce(function (n, b) { return n + b.litterSize; }, 0);
+  const sold = rabbits.filter(function (x) { return statusOf(x) === "Sold" && inRange(x.soldDate, range.from, range.to); });
+  const soldValue = sold.reduce(function (n, x) { return n + (x.salePrice || 0); }, 0);
+  const died = rabbits.filter(function (x) { return statusOf(x) === "Deceased" && inRange(x.deathDate, range.from, range.to); });
+  const undated = rabbits.filter(function (x) { return statusOf(x) === "Deceased" && !x.deathDate; }).length;
+
+  block.appendChild(el("h4", "", "Activity in this period"));
+  factList(block, [
+    "Litters born: " + litters.length + (litters.length ? " (" + kits + " kits)" : ""),
+    "Rabbits sold: " + sold.length + (soldValue ? " for " + money(soldValue) : ""),
+    "Deaths: " + died.length + (undated ? " (" + undated + " older " + (undated === 1 ? "record has" : "records have") + " no date)" : ""),
+  ]);
+}
+
+function breedingSection(box, range) {
+  const block = reportBlock(box, "Breeding", "Activity is for " + periodText(range) + ". Coming up looks 14 days ahead from today.");
+
+  const matings = breedings.filter(function (b) { return inRange(b.matingDate, range.from, range.to); });
+  const litters = breedings.filter(function (b) { return b.kindled && inRange(b.kindledDate, range.from, range.to); });
+  const kits = litters.reduce(function (n, b) { return n + b.litterSize; }, 0);
+  const expecting = breedings.filter(function (b) { return !b.kindled; });
+
+  factList(block, [
+    "Matings recorded: " + matings.length,
+    "Litters born: " + litters.length + (litters.length
+      ? " (" + kits + " kits, average " + (Math.round((kits / litters.length) * 10) / 10) + " per litter)" : ""),
+    "Does expecting right now: " + expecting.length,
+  ]);
+
+  const coming = expecting
+    .map(function (b) {
+      const due = addDays(parseDate(b.matingDate), GESTATION_DAYS);
+      return { b: b, due: due, left: daysUntil(due) };
+    })
+    .filter(function (x) { return x.left <= 14; })
+    .sort(function (a, b) { return a.left - b.left; });
+
+  if (coming.length) {
+    block.appendChild(el("h4", "", "Coming up"));
+    block.appendChild(makeTable(["Doe", "Buck", "Due", "When"], coming.map(function (x) {
+      return [x.b.doe, x.b.buck || "not recorded", formatDate(x.due), daysPhrase(x.left)];
+    }), false));
+  }
+}
+
+function healthSection(box, range) {
+  const block = reportBlock(box, "Health", "Records are for " + periodText(range) + ". Follow-ups look 14 days ahead from today.");
+
+  const recs = healthRecords.filter(function (h) { return inRange(h.date, range.from, range.to); });
+  const cost = recs.reduce(function (n, h) { return n + (h.cost || 0); }, 0);
+
+  factList(block, [
+    "Health records added: " + recs.length,
+    "Health costs: " + money(cost),
+  ]);
+
+  if (recs.length) {
+    const byType = {};
+    recs.forEach(function (h) {
+      byType[h.type] = byType[h.type] || { n: 0, cost: 0 };
+      byType[h.type].n++;
+      byType[h.type].cost += h.cost || 0;
+    });
+    block.appendChild(el("h4", "", "By type"));
+    block.appendChild(makeTable(["Type", "Records", "Cost (KES)"], Object.keys(byType).map(function (t) {
+      return [t, byType[t].n, formatMoney(byType[t].cost)];
+    }), false));
+  }
+
+  const followUps = healthRecords
+    .filter(function (h) {
+      return h.nextDue && !h.nextDone && reminderMatters(h) && daysUntil(parseDate(h.nextDue)) <= 14;
+    })
+    .sort(function (a, b) { return a.nextDue.localeCompare(b.nextDue); });
+  if (followUps.length) {
+    block.appendChild(el("h4", "", "Follow-ups due"));
+    block.appendChild(makeTable(["Task", "For", "Due", "When"], followUps.map(function (h) {
+      return [h.title, rabbitLabel(h.rabbit), formatDate(parseDate(h.nextDue)), daysPhrase(daysUntil(parseDate(h.nextDue)))];
+    }), false));
+  }
+
+  const holding = rabbits
+    .filter(function (r) { return statusOf(r) === "Active" && withdrawalFor(r.name); })
+    .map(function (r) { return r.name + " until " + formatDate(withdrawalFor(r.name)); });
+  if (holding.length) {
+    block.appendChild(el("h4", "", "In medicine withdrawal now"));
+    factList(block, holding);
+  }
+}
+
+function feedSection(box, range) {
+  const block = reportBlock(box, "Feed", "Stock is as of today. Spending is for " + periodText(range) + ".");
+
+  if (feeds.length === 0) {
+    block.appendChild(el("p", "empty", "No feed has been added yet."));
+  } else {
+    block.appendChild(makeTable(["Feed", "In stock now", "Daily use", "Days left", "Runs out"], feeds.map(function (f) {
+      const now = feedNow(f);
+      const left = feedDaysLeft(f);
+      return [
+        f.name,
+        formatQty(now) + " " + f.unit,
+        f.perDay > 0 ? formatQty(f.perDay) + " " + f.unit + "/day" : "not set",
+        left === null ? "-" : left,
+        now <= 0 ? "Out of stock" : left === null ? "-" : formatDate(addDays(parseDate(todayText()), left)),
+      ];
+    }), false));
+  }
+
+  const spent = transactions
+    .filter(function (t) { return t.type === "expense" && t.category === "Feed" && inRange(t.date, range.from, range.to); })
+    .reduce(function (n, t) { return n + t.amount; }, 0);
+  factList(block, ["Spent on feed in this period: " + money(spent)]);
+}
+
+function financeSection(box, range) {
+  const block = reportBlock(box, "Finance", "Figures are for " + periodText(range) +
+    ". The previous period is " + periodText({ from: range.prevFrom, to: range.prevTo }) + ".");
+
+  const now = financeFor(range.from, range.to);
+  const prev = financeFor(range.prevFrom, range.prevTo);
+
+  block.appendChild(makeTable(["", "This period", "Previous period", "Change"], [
+    ["Income", formatMoney(now.income), formatMoney(prev.income), signed(now.income - prev.income)],
+    ["Expenses", formatMoney(now.expense), formatMoney(prev.expense), signed(now.expense - prev.expense)],
+    ["Profit", formatMoney(now.profit), formatMoney(prev.profit), signed(now.profit - prev.profit)],
+  ], true));
+
+  if (now.income > 0) {
+    block.appendChild(el("h4", "", "Income by category (KES)"));
+    block.appendChild(makeTable(["Category", "Amount"], categoryRows(now.incomeBy), false));
+  }
+  if (now.expense > 0) {
+    block.appendChild(el("h4", "", "Expenses by category (KES)"));
+    block.appendChild(makeTable(["Category", "Amount"], categoryRows(now.expenseBy), false));
+  }
+  factList(block, ["Transactions in this period: " + now.count]);
+}
+
+function tasksSection(box) {
+  const block = reportBlock(box, "Tasks", "Your own tasks, as of today.");
+
+  const withLeft = tasks.map(function (t) { return { t: t, left: daysUntil(parseDate(t.due)) }; });
+  const overdue = withLeft.filter(function (x) { return x.left < 0; });
+  const soon = withLeft.filter(function (x) { return x.left >= 0 && x.left <= 7; });
+
+  factList(block, [
+    "Tasks you have set up: " + tasks.length + " (" + tasks.filter(function (t) { return t.repeat !== "none"; }).length + " repeat)",
+    "Overdue: " + overdue.length,
+    "Due in the next 7 days: " + soon.length,
+  ]);
+
+  const rows = overdue.concat(soon).sort(function (a, b) { return a.left - b.left; });
+  if (rows.length) {
+    block.appendChild(makeTable(["Task", "Due", "Repeats"], rows.map(function (x) {
+      return [x.t.title, daysPhrase(x.left) + " (" + formatDate(parseDate(x.t.due)) + ")", REPEAT_LABELS[x.t.repeat] || "No"];
+    }), false));
+  }
+  block.appendChild(el("p", "report-note", "Finished tasks are not kept in a history yet."));
+}
+
+const SECTION_BUILDERS = {
+  herd: herdSection,
+  breeding: breedingSection,
+  health: healthSection,
+  feed: feedSection,
+  finance: financeSection,
+  tasks: tasksSection,
+};
+
+// Build the whole report on screen. Returns false if something was wrong (like no dates).
+function renderReport() {
+  if (!reportBody) return false;
+
+  const periodEl = document.getElementById("report-period");
+  const kind = periodEl ? periodEl.value : "week";
+  const range = reportRange(kind);
+  if (range.error) { alert(range.error); return false; }
+
+  const wanted = REPORT_SECTIONS.filter(function (id) {
+    const box = document.getElementById("rs-" + id);
+    return !box || box.checked;
+  });
+  if (wanted.length === 0) { alert("Please tick at least one section."); return false; }
+
+  const farm = localStorage.getItem("farmName") || "Your farm";
+  const now = new Date();
+
+  reportBody.innerHTML = "";
+  reportBody.appendChild(el("h3", "report-title", farm + ": farm report"));
+  reportBody.appendChild(el("p", "report-date",
+    range.label + " (" + periodText(range) + ")  \u2022  Generated " + formatDate(now) + " at " +
+    now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
+
+  // At a glance: only the numbers for the sections you ticked
+  const glance = [];
+  const fin = financeFor(range.from, range.to);
+  if (wanted.indexOf("herd") !== -1) {
+    glance.push(["Total herd", buildReport().total]);
+  }
+  if (wanted.indexOf("finance") !== -1) {
+    glance.push(["Income", formatMoney(fin.income)], ["Expenses", formatMoney(fin.expense)], ["Profit", formatMoney(fin.profit)]);
+  }
+  if (wanted.indexOf("herd") !== -1 || wanted.indexOf("breeding") !== -1) {
+    const kits = breedings
+      .filter(function (b) { return b.kindled && inRange(b.kindledDate, range.from, range.to); })
+      .reduce(function (n, b) { return n + b.litterSize; }, 0);
+    glance.push(["Kits born", kits]);
+  }
+  if (wanted.length > 1) {
+    const urgent = buildReminders().filter(function (it) { return daysUntil(parseDate(it.date)) <= 0; }).length;
+    glance.push(["Needs attention", urgent]);
+  }
+  if (glance.length) {
+    reportBody.appendChild(el("h4", "", "At a glance"));
+    const cards = el("div", "report-cards");
+    glance.forEach(function (pair) {
       const card = el("div", "report-card");
       card.append(el("small", "", pair[0]), el("strong", "", String(pair[1])));
       cards.appendChild(card);
     });
-  reportBody.appendChild(cards);
-
-  // Age group by sex
-  reportBody.appendChild(el("h4", "", "Age and sex"));
-  const ageRows = r.bands.map(function (b) {
-    return [b.label, b.Does, b.Bucks, b.Unsexed, b.Does + b.Bucks + b.Unsexed];
-  });
-  const u = r.unknownAge;
-  if (u.Does + u.Bucks + u.Unsexed > 0) ageRows.push([u.label, u.Does, u.Bucks, u.Unsexed, u.Does + u.Bucks + u.Unsexed]);
-  ageRows.push(["Total", r.sex.Does, r.sex.Bucks, r.sex.Unsexed, r.total]);
-  reportBody.appendChild(makeTable(["Age group", "Does", "Bucks", "Unsexed", "Total"], ageRows, true));
-
-  // Breeds
-  reportBody.appendChild(el("h4", "", "Breeds"));
-  const breedRows = Object.keys(r.breeds)
-    .sort(function (a, b) { return r.breeds[b] - r.breeds[a]; })
-    .map(function (name) {
-      return [name, r.breeds[name], Math.round((r.breeds[name] / r.total) * 100) + "%"];
-    });
-  reportBody.appendChild(makeTable(["Breed", "Rabbits", "Share"], breedRows, false));
-
-  // Key facts
-  reportBody.appendChild(el("h4", "", "Key facts"));
-  const facts = el("ul", "report-facts");
-  if (r.ages.length) {
-    const avg = r.ages.reduce(function (a, b) { return a + b; }, 0) / r.ages.length;
-    facts.appendChild(el("li", "", "Average age: " + daysToText(Math.round(avg))));
-    facts.appendChild(el("li", "", "Oldest: " + r.oldest.name + " (" + daysToText(r.oldest.days) + ")"));
-    facts.appendChild(el("li", "", "Youngest: " + r.youngest.name + " (" + daysToText(r.youngest.days) + ")"));
+    reportBody.appendChild(cards);
   }
-  facts.appendChild(el("li", "", "Cages in use: " + r.cagesUsed + " of " + r.cagesTotal));
-  if (r.unplaced > 0) facts.appendChild(el("li", "", r.unplaced + (r.unplaced === 1 ? " rabbit is" : " rabbits are") + " not in a cage"));
-  const unknown = u.Does + u.Bucks + u.Unsexed;
-  if (unknown > 0) facts.appendChild(el("li", "", unknown + (unknown === 1 ? " rabbit has" : " rabbits have") + " no birth date recorded"));
-  facts.appendChild(el("li", "", "On record: " + r.sold + " sold, " + r.deceased + " deceased"));
-  reportBody.appendChild(facts);
+
+  wanted.forEach(function (id) { SECTION_BUILDERS[id](reportBody, range); });
+
+  lastRange = range;
+  if (kind === "week") {              // a weekly report resets the 7-day reminder
+    localStorage.setItem("lastReport", todayText());
+    renderToday();
+  }
+  return true;
 }
 
-// One spreadsheet-friendly line per rabbit (opens in Excel or Google Sheets)
+function generateReport() {
+  if (!renderReport()) return;
+  ["report-print", "report-csv", "report-csv-tx"].forEach(function (id) {
+    const button = document.getElementById(id);
+    if (button) button.hidden = false;
+  });
+}
+
+// From the weekly reminder: choose "last 7 days", tick everything, and show the report
+function openWeeklyReport() {
+  const period = document.getElementById("report-period");
+  if (period) period.value = "week";
+  REPORT_SECTIONS.forEach(function (id) {
+    const box = document.getElementById("rs-" + id);
+    if (box) box.checked = true;
+  });
+  toggleCustomDates();
+  showPage("report");
+  generateReport();
+}
+
+function toggleCustomDates() {
+  const period = document.getElementById("report-period");
+  const box = document.getElementById("report-custom");
+  if (period && box) box.hidden = period.value !== "custom";
+}
+
+// ----- Downloads that open in Excel or Google Sheets -----
 function csvCell(value) {
   const text = String(value === undefined || value === null ? "" : value);
   return /[",\n]/.test(text) ? "\"" + text.replace(/"/g, "\"\"") + "\"" : text;
 }
 
+function csvText(rows) {
+  return rows.map(function (row) { return row.map(csvCell).join(","); }).join("\r\n");
+}
+
+// One line per rabbit
 function buildCsvText() {
   const rows = [["Tag", "Breed", "Sex", "Date of birth", "Age", "Cage", "Status", "Latest weight (kg)"]];
   rabbits.forEach(function (r) {
     const w = latestWeight(r);
     rows.push([r.name, r.breed, r.sex, r.dob, ageText(r.dob), r.cage, statusOf(r), w ? w.kg : ""]);
   });
-  return rows.map(function (row) { return row.map(csvCell).join(","); }).join("\r\n");
+  return csvText(rows);
 }
 
-function downloadCsv() {
-  const blob = new Blob(["\uFEFF" + buildCsvText()], { type: "text/csv" });
+// One line per money entry in the period
+function buildTransactionsCsv(range) {
+  const rows = [["Date", "Type", "Category", "Description", "Amount (KES)"]];
+  transactions
+    .filter(function (t) { return inRange(t.date, range.from, range.to); })
+    .sort(function (a, b) { return a.date.localeCompare(b.date); })
+    .forEach(function (t) { rows.push([t.date, t.type, t.category, t.description, t.amount]); });
+  return csvText(rows);
+}
+
+function downloadFile(name, text) {
+  const blob = new Blob(["\uFEFF" + text], { type: "text/csv" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "herd-list-" + todayText() + ".csv";
+  link.download = name;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -2363,18 +2887,26 @@ function downloadCsv() {
   const generate = document.getElementById("report-generate");
   const print = document.getElementById("report-print");
   const csv = document.getElementById("report-csv");
+  const csvTx = document.getElementById("report-csv-tx");
+  const period = document.getElementById("report-period");
+  const fromEl = document.getElementById("report-from");
+  const toEl = document.getElementById("report-to");
 
-  if (reportBody) reportBody.appendChild(el("p", "empty", "Press \"Generate report\" to create a snapshot of your herd as it is today."));
+  if (reportBody) {
+    reportBody.appendChild(el("p", "empty", "Choose a period and the sections you want, then press \"Generate report\"."));
+  }
+  if (fromEl && !fromEl.value) fromEl.value = shiftDays(todayText(), -6);
+  if (toEl && !toEl.value) toEl.value = todayText();
 
-  if (generate) {
-    generate.addEventListener("click", function () {
-      renderReport();
-      if (print) print.hidden = false;
-      if (csv) csv.hidden = false;
+  if (period) period.addEventListener("change", toggleCustomDates);
+  if (generate) generate.addEventListener("click", generateReport);
+  if (print) print.addEventListener("click", function () { window.print(); });
+  if (csv) csv.addEventListener("click", function () { downloadFile("herd-list-" + todayText() + ".csv", buildCsvText()); });
+  if (csvTx) {
+    csvTx.addEventListener("click", function () {
+      if (lastRange) downloadFile("transactions-" + lastRange.from + "-to-" + lastRange.to + ".csv", buildTransactionsCsv(lastRange));
     });
   }
-  if (print) print.addEventListener("click", function () { window.print(); });
-  if (csv) csv.addEventListener("click", downloadCsv);
 })();
 
 
@@ -2399,6 +2931,7 @@ function refreshAll() {
   renderFinance();
   renderFeed();
   loadFarmName();
+  loadBreedForm();
 }
 
 // --- Save the farm name ---
@@ -2423,6 +2956,7 @@ function buildBackup() {
     tasks: tasks,
     feeds: feeds,
     hutch: hutch,
+    breedSettings: breedSettings,
   };
 }
 
@@ -2435,6 +2969,9 @@ function applyBackup(data) {
   tasks = data.tasks || [];
   feeds = data.feeds || [];
   hutch = data.hutch || { cols: 5, rows: 3 };
+  breedSettings = Object.assign({}, DEFAULT_BREED, data.breedSettings || {});
+  applyBreedSettings();
+  saveBreedSettings();
   localStorage.setItem("farmName", data.farmName || "");
 
   saveRabbits();
@@ -2539,6 +3076,38 @@ document.addEventListener("visibilitychange", function () {
   if (!document.hidden) refreshAll();
 });
 
+// --- Breeding timings (More page) ---
+const breedForm = document.getElementById("breed-settings-form");
+
+function loadBreedForm() {
+  const g = document.getElementById("bs-gestation");
+  const n = document.getElementById("bs-nestbox");
+  const w = document.getElementById("bs-weaning");
+  if (g) g.value = breedSettings.gestation;
+  if (n) n.value = breedSettings.nestBox;
+  if (w) w.value = breedSettings.weaning;
+}
+
+if (breedForm) {
+  breedForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    const gestation = Math.floor(Number(document.getElementById("bs-gestation").value));
+    const nestBox = Math.floor(Number(document.getElementById("bs-nestbox").value));
+    const weaning = Math.floor(Number(document.getElementById("bs-weaning").value));
+
+    if (!(gestation >= 25 && gestation <= 40)) { alert("The expected kindling day should be between 25 and 40."); return; }
+    if (!(nestBox >= 1 && nestBox < gestation)) { alert("The kindling box day must come before the kindling day."); return; }
+    if (!(weaning >= 21 && weaning <= 70)) { alert("Weaning should be between 21 and 70 days."); return; }
+
+    breedSettings = { gestation: gestation, nestBox: nestBox, weaning: weaning };
+    saveBreedSettings();
+    applyBreedSettings();
+    refreshAll();
+    alert("Timings saved.");
+  });
+}
+loadBreedForm();
+
 // Lets sync.js read and replace the app's data
 window.Sungura = { buildBackup: buildBackup, applyBackup: applyBackup };
 
@@ -2549,6 +3118,7 @@ window.Sungura = { buildBackup: buildBackup, applyBackup: applyBackup };
 fillCategories();
 document.getElementById("fin-date").value = todayText();
 document.getElementById("health-date").value = todayText();
+if (!localStorage.getItem("firstUse")) localStorage.setItem("firstUse", todayText());
 if (document.getElementById("task-date")) document.getElementById("task-date").value = todayText();
 refreshAll();   // draws rabbits, breedings, health, finances and the farm name
 
